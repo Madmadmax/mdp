@@ -34,12 +34,48 @@ enum HTMLTemplate {
         <script nonce="\(nonce)">
         marked.setOptions({ gfm: true, breaks: false });
         document.getElementById('content').innerHTML = marked.parse(\(jsString(markdown)));
+        \(copyScript)
         \(SearchScript.source)
         </script>
         </body>
         </html>
         """
     }
+
+    static let copyMessageName = "mdpCopy"
+
+    /// Icons instead of a text label keep the button invisible to in-page search.
+    private static let copyScript = """
+    (() => {
+      const icon = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+      const copyIcon = icon + '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/></svg>';
+      const doneIcon = icon + '<path d="M3 8.5l3 3 7-7"/></svg>';
+      for (const pre of document.querySelectorAll('#content pre')) {
+        const block = document.createElement('div');
+        block.className = 'code-block';
+        pre.replaceWith(block);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'copy-button';
+        button.title = 'Copy';
+        button.setAttribute('aria-label', 'Copy code');
+        button.innerHTML = copyIcon;
+        let timer = 0;
+        button.addEventListener('click', () => {
+          const code = pre.querySelector('code') ?? pre;
+          window.webkit?.messageHandlers?.\(copyMessageName)?.postMessage(code.textContent.replace(/\\n$/, ''));
+          button.innerHTML = doneIcon;
+          button.classList.add('copied');
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            button.innerHTML = copyIcon;
+            button.classList.remove('copied');
+          }, 1500);
+        });
+        block.append(pre, button);
+      }
+    })();
+    """
 
     private static let css = """
     :root {
@@ -86,6 +122,19 @@ enum HTMLTemplate {
       border-radius: 10px; overflow-x: auto; border: 1px solid var(--border);
     }
     pre code { background: none; padding: 0; }
+    .code-block { position: relative; margin: 0 0 1em; }
+    .code-block > pre { margin: 0; }
+    .copy-button {
+      position: absolute; top: 8px; right: 8px;
+      display: flex; align-items: center; justify-content: center;
+      width: 28px; height: 28px; padding: 0;
+      color: var(--muted); background: var(--code-bg);
+      border: 1px solid var(--border); border-radius: 6px;
+      cursor: pointer; opacity: 0; transition: opacity .15s, color .15s;
+    }
+    .code-block:hover .copy-button, .copy-button:focus-visible, .copy-button.copied { opacity: 1; }
+    .copy-button:hover { color: var(--fg); }
+    .copy-button.copied { color: #9ece6a; }
     hr { border: none; border-top: 1px solid var(--border); margin: 2em 0; }
     img { max-width: 100%; border-radius: 8px; }
     table { border-collapse: collapse; width: 100%; }

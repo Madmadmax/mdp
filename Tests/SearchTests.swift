@@ -254,7 +254,32 @@ struct SearchTests {
         expect(externalURLs[0].absoluteString == "https://example.org/", "External links must use the system opener")
         expect(web.url == documentURL, "External links must keep the Markdown preview loaded")
         search("Safe title", count: 1)
-        print("PASS: clipped code highlights, nested scrolling, CSP, passive HTML, anchors, external navigation")
+
+        var copiedTexts: [String] = []
+        let copying = MarkdownWebView.Coordinator(state: navigationState,
+                                                  copyText: { copiedTexts.append($0) })
+        web.navigationDelegate = copying
+        web.configuration.userContentController.add(copying, name: HTMLTemplate.copyMessageName)
+        web.loadHTMLString(HTMLTemplate.render(markdown: """
+        Intro
+
+        ```swift
+        let greeting = "copyneedle"
+        print(greeting)
+        ```
+        """), baseURL: navigationState.currentURL!.deletingLastPathComponent())
+        wait("code block document", until: { copying.documentReady })
+        expect(js("return document.querySelectorAll('.code-block > pre + .copy-button').length;") as? Int == 1,
+               "Each code block must get a copy button")
+        search("copy", count: 1)
+        _ = js("document.querySelector('.copy-button').click();")
+        wait("copied code", until: { copiedTexts.count == 1 })
+        expect(copiedTexts[0] == "let greeting = \"copyneedle\"\nprint(greeting)",
+               "Copy must send the code text without the trailing newline: \(copiedTexts)")
+        expect(js("return document.querySelector('.copy-button').classList.contains('copied');") as? Bool == true,
+               "The button must confirm the copy")
+        web.configuration.userContentController.removeScriptMessageHandler(forName: HTMLTemplate.copyMessageName)
+        print("PASS: clipped code highlights, nested scrolling, CSP, passive HTML, anchors, external navigation, code copy")
         window.orderOut(nil)
         print("PASS: rendered text, inline formatting, Unicode, literals, block boundaries, wrap, markers, scroll, resize, cleanup")
 

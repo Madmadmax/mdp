@@ -10,6 +10,7 @@ struct MarkdownWebView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
+        config.userContentController.add(context.coordinator, name: HTMLTemplate.copyMessageName)
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.setValue(false, forKey: "drawsBackground") // let the dark window show through
         webView.navigationDelegate = context.coordinator
@@ -35,7 +36,7 @@ struct MarkdownWebView: NSViewRepresentable {
         webView.loadHTMLString(html, baseURL: url.deletingLastPathComponent())
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         let state: AppState
         var loadedSignature: String?
         var documentReady = false
@@ -44,6 +45,7 @@ struct MarkdownWebView: NSViewRepresentable {
         private var wasShowingSearch = false
         var initialNavigationPending = true
         private let openExternalURL: (URL) -> Void
+        private let copyText: (String) -> Void
 
         struct SearchRequest: Equatable {
             let query: String
@@ -51,9 +53,22 @@ struct MarkdownWebView: NSViewRepresentable {
             let visible: Bool
         }
 
-        init(state: AppState, openExternalURL: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) }) {
+        init(state: AppState,
+             openExternalURL: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
+             copyText: @escaping (String) -> Void = {
+                 NSPasteboard.general.clearContents()
+                 NSPasteboard.general.setString($0, forType: .string)
+             }) {
             self.state = state
             self.openExternalURL = openExternalURL
+            self.copyText = copyText
+        }
+
+        func userContentController(_ userContentController: WKUserContentController,
+                                   didReceive message: WKScriptMessage) {
+            guard message.name == HTMLTemplate.copyMessageName, message.frameInfo.isMainFrame,
+                  let text = message.body as? String else { return }
+            copyText(text)
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
